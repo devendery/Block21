@@ -121,7 +121,7 @@ export class SnakeLogic {
       this.accumulatedBoostTime += dt;
     }
     
-    const fixedDt = 1 / SERVER_CONSTANTS.TICK_RATE;
+    const fixedDt = dt;
 
     // Update direction
     const inputVector = input.vector;
@@ -147,7 +147,7 @@ export class SnakeLogic {
         );
       }
 
-      const maxTurn = PhysicsConfig.TURN_SPEED * fixedDt;
+      const maxTurn = PhysicsConfig.TURN_SPEED * Math.min(fixedDt, 0.05);
       const turnStep = Math.sign(diff) * Math.min(maxTurn, Math.abs(diff));
       const newAngle = wrapAngle(currentAngle + turnStep);
       
@@ -206,9 +206,9 @@ export class SnakeLogic {
     }
   }
 
-  private updatePlayerRadius() {
-    this.player.radius = PhysicsConfig.BASE_RADIUS;
-  }
+ private updatePlayerRadius() {
+  this.player.radius = calculateSnakeRadius(this.virtualSegmentCount);
+}
 
   private syncEcsLength() {
     const id = this.ecsId;

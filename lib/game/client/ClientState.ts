@@ -1,1 +1,1 @@
-export { SnakeSegment, PathPoint, Player, Food, GameState } from "../../../shared/schemas/GameState";
+export {Player, Food, GameState } from "../../../shared/schemas/GameState";

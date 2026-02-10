@@ -340,177 +340,96 @@ class Block21Room extends Room<GameState> {
     this.persistenceSystem.shutdown();
   }
 
-  // ⚠️ CRITICAL FIX: Optimized update with load balancing
-  update(deltaTime: number) {
-    const frameStart = performance.now();
-    
-    // Skip frame if server is overloaded
-    if (frameStart - this.lastTickTime < this.tickBudgetMs) {
-      return;
+ update(deltaTime: number) {
+  const frameStart = performance.now();
+
+  // Always simulate — never skip physics
+  const dt = Math.min(deltaTime / 1000, 0.05);
+  this.tickCounter++;
+
+  const arena = this.computeArena();
+  this.arenaTier = arena.tier;
+  this.arenaRadius = arena.radius;
+
+  // === Human physics ===
+  const humanUpdateStart = performance.now();
+  this.snakes.forEach((snake, sessionId) => {
+    if (this.aiSnakes.has(sessionId)) return;
+    if (!snake.player.alive) return;
+
+    const input = snake.lastInput ?? {
+      vector: snake.getDirectionVector(),
+      boost: false
+    };
+
+    snake.update(dt, input);
+    this.playersGrid.upsert(sessionId, snake.player.x, snake.player.y);
+
+    const seq = (input as any).seq;
+    if (typeof seq === "number") {
+      snake.player.lastAckInputSeq = seq;
     }
-    
-    // Cap deltaTime to prevent spiral of death
-    const dt = Math.min(deltaTime / 1000, 0.1);
-    this.tickCounter++;
-    
-    const arena = this.computeArena();
-    this.arenaTier = arena.tier;
-    this.arenaRadius = arena.radius;
+  });
+  pushSample(humanPhysicsTimes, performance.now() - humanUpdateStart);
 
-    // Update human players
-    const humanUpdateStart = performance.now();
-    this.snakes.forEach((snake, sessionId) => {
-      if (this.aiSnakes.has(sessionId)) return;
-      if (!snake.player.alive) return;
+  // === AI physics (batched, but never skipped) ===
+  const aiStart = performance.now();
+  const aiIds = Array.from(this.aiSnakes.keys());
+  const batch = Math.min(this.aiBatchSize, aiIds.length);
 
-      const input = snake.lastInput ?? {
-        vector: snake.getDirectionVector(),
-        boost: false
-      };
+  for (let i = 0; i < batch; i++) {
+    const aiId = aiIds[(this.tickCounter + i) % aiIds.length];
+    const ai = this.aiSnakes.get(aiId);
+    const snake = this.snakes.get(aiId);
+    if (!ai || !snake || !snake.player.alive) continue;
 
-      snake.update(dt, input);
-      this.playersGrid.upsert(sessionId, snake.player.x, snake.player.y);
-      
-      const seq = (input as any).seq;
-      if (typeof seq === "number") {
-        snake.player.lastAckInputSeq = seq;
-      }
-    });
-    const humanUpdateTime = performance.now() - humanUpdateStart;
-    pushSample(humanPhysicsTimes, humanUpdateTime);
-
-    // Dynamic AI update skipping based on load
-    const budgetUsed = humanUpdateTime / this.tickBudgetMs;
-    this.skipAITick = budgetUsed > 0.7 || this.slowFrameCounter > 3;
-
-    let aiUpdateTime = 0;
-    if (!this.skipAITick) {
-      const aiUpdateStart = performance.now();
-      
-      // ⚠️ OPTIMIZATION: Batch AI updates
-      if (this.aiUpdateQueue.length !== this.aiSnakes.size) {
-        this.aiUpdateQueue = Array.from(this.aiSnakes.keys());
-        this.aiUpdateIndex = 0;
-      }
-      
-      const MAX_AI_PER_FRAME = 5;
-      const batchSize = Math.min(MAX_AI_PER_FRAME, this.aiUpdateQueue.length);
-      for (let i = 0; i < batchSize; i++) {
-        const aiId = this.aiUpdateQueue[this.aiUpdateIndex];
-        this.aiUpdateIndex = (this.aiUpdateIndex + 1) % this.aiUpdateQueue.length;
-        
-        const aiController = this.aiSnakes.get(aiId);
-        const snake = this.snakes.get(aiId);
-        
-        if (!aiController || !snake || !snake.player.alive) continue;
-        
-        const aiInput = aiController.update(dt);
-        snake.update(dt, aiInput);
-        this.playersGrid.upsert(aiId, snake.player.x, snake.player.y);
-      }
-      
-      aiUpdateTime = performance.now() - aiUpdateStart;
-      pushSample(aiPhysicsTimes, aiUpdateTime);
-      
-      // Adjust batch size based on performance
-      if (aiUpdateTime > this.tickBudgetMs * 0.2) {
-        this.aiBatchSize = Math.max(1, this.aiBatchSize - 1);
-      } else if (aiUpdateTime < this.tickBudgetMs * 0.05) {
-        this.aiBatchSize = Math.min(5, this.aiBatchSize + 1);
-      }
-    }
-
-    // Periodic AI repositioning (less frequent)
-    if (!this.skipAITick && this.tickCounter % 180 === 0) { // Every 6 seconds at 30Hz
-      this.keepAISnakesNearHumans();
-    }
-
-    // ECS update
-    const ecsStart = performance.now();
-    runECSTick();
-    const ecsTime = performance.now() - ecsStart;
-    pushSample(ecsTimes, ecsTime);
-    syncLegacySnakes(Array.from(this.snakes.values()));
-    
-    const collisionStart = performance.now();
-    this.collisionSystem.update();
-    const collisionTime = performance.now() - collisionStart;
-    pushSample(collisionTimes, collisionTime);
-
-    // ⚠️ OPTIMIZATION: Staggered AOI updates
-    const aoiUpdateStart = performance.now();
-    const clientCount = this.clients.length;
-    const maxUpdates = this.skipAITick ? 3 : 5;
-    const now = performance.now();
-    
-    let clientsUpdated = 0;
-    for (let i = 0; i < clientCount && clientsUpdated < maxUpdates; i++) {
-      const clientIndex = (this.aoiUpdateCursor + i) % clientCount;
-      const client = this.clients[clientIndex];
-
-      const myId = client.sessionId;
-      const me = this.state.players.get(myId);
-      const view = this.clientViews.get(myId);
-      const aoi = this.clientAOI.get(myId);
-      
-      if (!me || !view || !aoi) continue;
-
-      const lastUpdate = this.lastAoiUpdateMs.get(myId) || 0;
-      const updateInterval = this.skipAITick ? this.AOI_UPDATE_TIERS.LOW : this.AOI_UPDATE_TIERS.NORMAL;
-      if (now - lastUpdate < updateInterval) continue;
-      
-      this.updateClientAOI(myId, me, view, aoi);
-      clientsUpdated++;
-    }
-    this.aoiUpdateCursor = (this.aoiUpdateCursor + Math.max(1, clientsUpdated)) % Math.max(1, clientCount);
-    const aoiTime = performance.now() - aoiUpdateStart;
-    pushSample(aoiTimes, aoiTime);
-
-    // Food spawning with budget check
-    const targetFoodCount = this.getTargetFoodCount();
-    if (this.state.food.size < targetFoodCount && !this.skipAITick) {
-      const spawnCount = Math.min(
-        SERVER_CONSTANTS.FOOD_SPAWN_MAX_PER_TICK,
-        targetFoodCount - this.state.food.size
-      );
-      
-      if (spawnCount > 0) {
-        this.spawnFood(spawnCount);
-      }
-    }
-
-    const frameEnd = performance.now();
-    const frameTime = frameEnd - frameStart;
-    
-    // Performance monitoring
-    this.performanceStats.frameTimes.push(frameTime);
-    if (this.performanceStats.frameTimes.length > 100) {
-      this.performanceStats.frameTimes.shift();
-    }
-    
-    if (frameEnd - this.performanceStats.lastStatLog > 10000) { // Log every 10 seconds
-      const avg = this.performanceStats.frameTimes.reduce((a, b) => a + b, 0) / 
-                 this.performanceStats.frameTimes.length;
-      console.log(`[PERF] Avg frame: ${avg.toFixed(2)}ms, Clients: ${clientCount}, AI: ${this.aiSnakes.size}`);
-      this.performanceStats.lastStatLog = frameEnd;
-    }
-
-    maybeLogSectionPerf(frameEnd);
-
-    // Load balancing decisions
-    if (frameTime > this.tickBudgetMs * 1.2) {
-      this.slowFrameCounter++;
-      if (this.slowFrameCounter > 5) {
-        console.warn(`High load detected: ${frameTime.toFixed(2)}ms, reducing AI`);
-        this.removeSomeAISnakes(Math.ceil(this.aiSnakes.size * 0.25));
-      }
-    } else if (frameTime < this.tickBudgetMs * 0.8) {
-      this.slowFrameCounter = Math.max(0, this.slowFrameCounter - 1);
-    }
-    
-    this.lastTickTime = frameStart;
+    const input = ai.update(dt);
+    snake.update(dt, input);
+    this.playersGrid.upsert(aiId, snake.player.x, snake.player.y);
   }
 
+  pushSample(aiPhysicsTimes, performance.now() - aiStart);
+
+  // === ECS tick ===
+  const ecsStart = performance.now();
+  runECSTick();
+  pushSample(ecsTimes, performance.now() - ecsStart);
+
+  syncLegacySnakes(Array.from(this.snakes.values()));
+
+  // === collisions ===
+  const collStart = performance.now();
+  this.collisionSystem.update();
+  pushSample(collisionTimes, performance.now() - collStart);
+
+  // === AOI (throttled, not skipped) ===
+  const aoiStart = performance.now();
+  for (const client of this.clients) {
+    const id = client.sessionId;
+    const me = this.state.players.get(id);
+    const view = this.clientViews.get(id);
+    const aoi = this.clientAOI.get(id);
+    if (!me || !view || !aoi) continue;
+
+    this.updateClientAOI(id, me, view, aoi);
+  }
+  pushSample(aoiTimes, performance.now() - aoiStart);
+
+  // === food ===
+  const targetFood = this.getTargetFoodCount();
+  if (this.state.food.size < targetFood) {
+    this.spawnFood(Math.min(10, targetFood - this.state.food.size));
+  }
+
+  const frameTime = performance.now() - frameStart;
+
+  this.performanceStats.frameTimes.push(frameTime);
+  if (this.performanceStats.frameTimes.length > 100) {
+    this.performanceStats.frameTimes.shift();
+  }
+
+  maybeLogSectionPerf(performance.now());
+}
   // ⚠️ OPTIMIZATION: Dedicated AOI update method
   private updateClientAOI(myId: string, me: Player, view: StateView, aoi: { players: Set<string>; food: Map<string, Food> }) {
     if (this.skipAITick) return;

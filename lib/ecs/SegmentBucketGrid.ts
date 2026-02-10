@@ -18,7 +18,11 @@ for (let i = 0; i < GRID_SIZE * GRID_SIZE; i++) {
 function gridIndex(x: number, y: number) {
   const gx = Math.floor(x / CELL_SIZE) + GRID_SIZE / 2;
   const gy = Math.floor(y / CELL_SIZE) + GRID_SIZE / 2;
-  return gx + gy * GRID_SIZE;
+
+  const wx = ((gx % GRID_SIZE) + GRID_SIZE) % GRID_SIZE;
+  const wy = ((gy % GRID_SIZE) + GRID_SIZE) % GRID_SIZE;
+
+  return wx + wy * GRID_SIZE;
 }
 
 function markDirtyBucket(idx: number): void {
@@ -99,7 +103,7 @@ export function rebuildSegmentBuckets() {
   segmentBucketIndex.fill(-1);
   segmentBucketPos.fill(-1);
 
-  for (let s = 0; s < MAX_SEGMENTS; s++) {
+  for (let s = 0; s < World.segmentCount; s++){
     const x = World.segmentX[s];
     const y = World.segmentY[s];
     const ownerId = World.segmentOwner[s];

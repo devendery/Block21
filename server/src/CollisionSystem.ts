@@ -1,6 +1,7 @@
 import { PhysicsConfig, checkCircleCollision } from "./Physics";
 import { GameState, Food } from "./State";
 import { SnakeLogic } from "./Snake";
+import { World } from "../../lib/game/core/World";
 
 export class CollisionSystem {
   private gameState: GameState;
@@ -29,6 +30,19 @@ export class CollisionSystem {
   }
 
   update() {
+    // === ECS → Gameplay death bridge ===
+    for (const [, snakeLogic] of this.snakeLogics.entries()) {
+      const ecsId = snakeLogic.ecsId;
+      if (ecsId < 0) continue;
+
+      if (!World.snakeAlive[ecsId] && snakeLogic.player.alive) {
+        snakeLogic.player.alive = false;
+        this.handleDeath(snakeLogic, "collision");
+        continue;
+      }
+    }
+
+    // === Food collisions ===
     for (const [, snakeLogic] of this.snakeLogics.entries()) {
       if (!snakeLogic.player.alive) continue;
       this.checkFoodCollisionsOptimized(snakeLogic);
@@ -136,7 +150,8 @@ export class CollisionSystem {
   }
 
   private consumeFood(snakeLogic: SnakeLogic, foodId: string, food: Food) {
-    snakeLogic.applyFoodReward(food.points || 0, (food as any).mass || 0);
+    snakeLogic.grow(food.segments || 1);
+    snakeLogic.player.score += food.points || 0;
     this.gameState.food.delete(foodId);
     this.onFoodRemoved(foodId);
   }
@@ -161,6 +176,7 @@ export class CollisionSystem {
     console.log(`Snake ${snakeLogic.player.id} died: ${reason}`);
 
     const pelletsToCreate = Math.max(1, Math.floor(snakeLogic.player.mass * 0.4));
+
     for (let i = 0; i < pelletsToCreate; i++) {
       const food = new Food();
       const angle = Math.random() * Math.PI * 2;
@@ -179,6 +195,5 @@ export class CollisionSystem {
     }
 
     snakeLogic.respawn();
-    void reason;
   }
 }

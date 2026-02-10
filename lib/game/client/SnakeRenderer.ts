@@ -1,7 +1,7 @@
 // client/src/SnakeRenderer.ts
 import * as Phaser from 'phaser';
 import { PhysicsConfig, VisualConfig, calculateLODLevel } from '../core/Physics';
-import { Player, SnakeSegment } from './ClientState';
+import { Player } from './ClientState';
 
 interface IPlayerWithRadius extends Player {
   radius: number;
@@ -12,7 +12,6 @@ export interface ISnakeState  {
     angle: number;
     alive: boolean;
     speed: number;
-    segments: SnakeSegment[];
 }
 
 export class SnakeRenderer {

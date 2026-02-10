@@ -1,6 +1,6 @@
 export const MAX_SNAKES = 1024;
-export const MAX_SEGMENTS = 20000;
-export const MAX_SEG_PER_SNAKE = 120;
+export const MAX_SEG_PER_SNAKE = 256;
+export const MAX_SEGMENTS = MAX_SNAKES * MAX_SEG_PER_SNAKE;
 
 export const World = {
   snakeCount: 0,
@@ -29,6 +29,7 @@ export const World = {
   segmentY: new Float32Array(MAX_SEGMENTS),
   segmentOwner: new Uint16Array(MAX_SEGMENTS),
   segmentCount: 0,
+
   lastSegmentIndex: new Int32Array(MAX_SNAKES),
   segmentHead: new Uint16Array(MAX_SNAKES),
   segmentTail: new Uint16Array(MAX_SNAKES),
@@ -36,11 +37,13 @@ export const World = {
 };
 
 export function allocateSegment(ownerId: number, x: number, y: number): number {
-  const i = World.segmentCount % MAX_SEGMENTS;
+  const i = World.segmentCount;
   World.segmentX[i] = x;
   World.segmentY[i] = y;
   World.segmentOwner[i] = ownerId;
+
   const len = World.segmentLength[ownerId] | 0;
+
   if (len === 0) {
     World.segmentTail[ownerId] = i;
     World.segmentHead[ownerId] = i;
@@ -48,25 +51,27 @@ export function allocateSegment(ownerId: number, x: number, y: number): number {
   } else {
     World.segmentHead[ownerId] = i;
     World.segmentLength[ownerId] = len + 1;
+
     if (World.segmentLength[ownerId] > MAX_SEG_PER_SNAKE) {
-      World.segmentTail[ownerId] = (World.segmentTail[ownerId] + 1) % MAX_SEGMENTS;
-      World.segmentLength[ownerId] = World.segmentLength[ownerId] - 1;
+      World.segmentTail[ownerId] =
+        (World.segmentTail[ownerId] + 1) % MAX_SEGMENTS;
+      World.segmentLength[ownerId]--;
     }
   }
+
   World.lastSegmentIndex[ownerId] = i;
-  World.segmentCount++;
+  World.segmentCount = (World.segmentCount + 1) % MAX_SEGMENTS;
+
   return i;
 }
 
 export function isSegmentActive(ownerId: number, index: number) {
   if ((World.segmentOwner[index] | 0) !== ownerId) return false;
+
   const head = World.segmentHead[ownerId];
   const tail = World.segmentTail[ownerId];
 
-  if (tail <= head) {
-    return index >= tail && index <= head;
-  }
-
+  if (tail <= head) return index >= tail && index <= head;
   return index >= tail || index <= head;
 }
 
