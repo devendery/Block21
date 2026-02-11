@@ -5,7 +5,7 @@ import { useWallet } from "@/hooks/useWallet";
 import { ethers } from "ethers";
 import { ArrowDown, Loader2, RefreshCw, AlertTriangle } from "lucide-react";
 import InstitutionalB21Logo from "./ui/InstitutionalB21Logo";
-import { B21_CONTRACT_ADDRESS } from "@/lib/utils";
+import { B21_CONTRACT_ADDRESS, OWNER_WALLET_ADDRESS } from "@/lib/utils";
 
 declare global {
     interface Window {
@@ -13,8 +13,6 @@ declare global {
     }
 }
 
-// User-defined Treasury Wallet (Deployer)
-import { OWNER_WALLET_ADDRESS } from "@/lib/utils";
 const TREASURY_WALLET = OWNER_WALLET_ADDRESS;
 
 const B21_PRICE_USD = 0.006; // Fixed Price

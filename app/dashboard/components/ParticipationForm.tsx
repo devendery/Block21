@@ -1,11 +1,8 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useWallet } from "@/hooks/useWallet";
 import { Loader2, ShieldCheck, CheckCircle2, Copy, AlertTriangle, ArrowRight, Wallet, ChevronLeft, PenTool, Info } from "lucide-react";
-import { GOOGLE_SCRIPT_URL } from "@/lib/utils";
-
-const TREASURY_WALLET = "0x7A085FC48397bC0020F9e3979F2061B53F87eC1c"; 
 
 interface ParticipationFormProps {
   price: number;
@@ -23,19 +20,11 @@ const STEPS = [
 export default function ParticipationForm({ price, minBuy = 10, maxBuy = 100, onSuccess }: ParticipationFormProps) {
   const { isConnected, address, connectWallet, signMessage } = useWallet();
   const [amount, setAmount] = useState<string>("");
-  const [txHash, setTxHash] = useState<string>("");
-  const [manualWallet, setManualWallet] = useState<string>("");
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [currentStep, setCurrentStep] = useState(1);
   const [isSuccess, setIsSuccess] = useState(false);
-
-  // Use connected address if available, otherwise manual input
-  useEffect(() => {
-    if (isConnected && address) {
-      setManualWallet(address);
-    }
-  }, [isConnected, address]);
+  const [depositAddress, setDepositAddress] = useState<string>("");
 
   // Calculate tokens based on input amount (USD)
   const tokenAmount = amount ? (parseFloat(amount) / price).toLocaleString('en-US', { maximumFractionDigits: 2 }) : "0";
@@ -57,8 +46,8 @@ export default function ParticipationForm({ price, minBuy = 10, maxBuy = 100, on
           }
           setCurrentStep(2);
       } else if (currentStep === 2) {
-          if (!manualWallet) {
-              setStatus("Please connect your wallet or enter address.");
+          if (!isConnected || !address) {
+              setStatus("Please connect your wallet.");
               return;
           }
           setCurrentStep(3);
@@ -71,71 +60,62 @@ export default function ParticipationForm({ price, minBuy = 10, maxBuy = 100, on
   };
 
   const handleSubmit = async () => {
-    if (!txHash) {
-        setStatus("Please enter the transaction hash.");
-        return;
-    }
-    
     setLoading(true);
-    setStatus("Waiting for wallet signature...");
+    setStatus(null);
 
     try {
-        let signature = "Manual Consent";
-        
-        // Try to sign if wallet is connected
-        if (isConnected) {
-            try {
-                const message = `I confirm that I am participating in Block21 voluntarily.
-Timestamp: ${new Date().toISOString()}
-Wallet: ${manualWallet}
-Amount: ${amount} USDT
-TxHash: ${txHash}`;
-                signature = await signMessage(message);
-            } catch (signError: any) {
-                setLoading(false);
-                setStatus("Signature rejected. Please sign to proceed.");
-                return;
-            }
-        } else {
-             // Enforce wallet connection for signature as per "more good" user request
-             try {
-                await connectWallet();
-                setStatus("Please connect wallet to sign consent.");
-                setLoading(false);
-                return;
-             } catch (e) {
-                 setLoading(false);
-                 return;
-             }
-        }
+      if (!isConnected || !address) {
+        await connectWallet();
+        setLoading(false);
+        setStatus("Please connect your wallet.");
+        return;
+      }
 
-      setStatus("Submitting registration...");
+      setStatus("Creating secure session...");
+      const nonceRes = await fetch("/api/auth/nonce", { method: "GET" });
+      const nonceJson = await nonceRes.json();
+      const nonce = nonceJson?.nonce as string | undefined;
+      if (!nonce) {
+        setStatus("Failed to get nonce.");
+        setLoading(false);
+        return;
+      }
 
-      // Send data to Google Sheet
-      const response = await fetch(GOOGLE_SCRIPT_URL, {
+      const loginMessage = `Block21 ICO Login\nAddress: ${address}\nNonce: ${nonce}\nIssuedAt: ${new Date().toISOString()}`;
+      const sig = await signMessage(loginMessage);
+
+      const loginRes = await fetch("/api/auth/login", {
         method: "POST",
-        mode: "no-cors", // specific for Google Apps Script
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          wallet: manualWallet,
-          usdtAmount: amount,
-          tokenAmount: tokenAmount,
-          txHash: txHash,
-          consent: true,
-          signature: signature,
-          timestamp: new Date().toISOString()
-        }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address, message: loginMessage, signature: sig }),
       });
 
+      if (!loginRes.ok) {
+        const err = await loginRes.json().catch(() => ({}));
+        setStatus(err?.error ? String(err.error) : "Login failed.");
+        setLoading(false);
+        return;
+      }
+
+      setStatus("Generating deposit address...");
+      const depRes = await fetch("/api/ico/deposit-address", { method: "POST" });
+      const depJson = await depRes.json();
+      if (!depRes.ok || !depJson?.depositAddress) {
+        if (depJson?.error === "missing_ico_mnemonic") {
+          setStatus("ICO is not configured. Set ICO_HD_MNEMONIC (or ICO_FALLBACK_DEPOSIT_ADDRESS) in .env.local.");
+        } else {
+          setStatus(depJson?.error ? String(depJson.error) : "Failed to create deposit address.");
+        }
+        setLoading(false);
+        return;
+      }
+
+      setDepositAddress(String(depJson.depositAddress));
       setIsSuccess(true);
-      setStatus("Registration submitted successfully!");
+      setStatus("Deposit address created.");
       if (onSuccess) onSuccess();
-      
     } catch (err: any) {
-      console.error(err);
-      setStatus("Failed: " + (err.message || "Unknown error"));
+      setStatus("Failed: " + (err?.message || "Unknown error"));
     } finally {
       setLoading(false);
     }
@@ -155,28 +135,31 @@ TxHash: ${txHash}`;
           <CheckCircle2 className="w-10 h-10 text-green-500" />
         </div>
         
-        <h3 className="text-2xl font-bold text-white mb-4">Registration Received</h3>
+        <h3 className="text-2xl font-bold text-white mb-4">Deposit Address Ready</h3>
         
         <div className="glass-panel p-6 mb-8 text-left">
-          <p className="text-gray-400 text-sm mb-2">Details Recorded:</p>
+          <p className="text-gray-400 text-sm mb-2">Send USDT (Polygon) to:</p>
           <div className="space-y-2 text-sm text-gray-300">
              <div className="flex justify-between">
                  <span>Amount:</span>
                  <span className="text-white font-mono">{amount} USDT</span>
              </div>
              <div className="flex justify-between">
-                 <span>Transaction Hash:</span>
-                 <span className="text-white font-mono">{txHash.slice(0, 6)}...{txHash.slice(-4)}</span>
-             </div>
-             <div className="flex justify-between">
-                 <span>Wallet:</span>
-                 <span className="text-white font-mono">{manualWallet.slice(0, 6)}...{manualWallet.slice(-4)}</span>
+                 <span>Deposit Address:</span>
+                 <span className="text-white font-mono">{depositAddress.slice(0, 6)}...{depositAddress.slice(-4)}</span>
              </div>
           </div>
+          <button
+            type="button"
+            onClick={() => copyToClipboard(depositAddress)}
+            className="mt-4 w-full px-4 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-white text-sm font-bold flex items-center justify-center gap-2 transition-colors"
+          >
+            <Copy className="w-4 h-4" /> Copy Deposit Address
+          </button>
         </div>
 
         <p className="text-gray-400 text-sm mb-8">
-          We have received your details. Once the transaction is verified on the blockchain, your B21 tokens will be sent to your wallet.
+          After your USDT deposit is confirmed, B21 will be sent to your connected wallet automatically.
         </p>
 
         <button 
@@ -184,12 +167,12 @@ TxHash: ${txHash}`;
             setIsSuccess(false);
             setCurrentStep(1);
             setAmount("");
-            setTxHash("");
             setStatus(null);
+            setDepositAddress("");
           }}
           className="text-gold-500 hover:text-white font-medium transition-colors"
         >
-          Submit another registration
+          Create another deposit address
         </button>
       </div>
     );
@@ -289,29 +272,10 @@ TxHash: ${txHash}`;
                                 </div>
                                 <div>
                                     <div className="text-sm font-bold text-green-400">Wallet Connected</div>
-                                    <div className="text-xs text-gray-400 font-mono">{manualWallet}</div>
+                                    <div className="text-xs text-gray-400 font-mono">{address}</div>
                                 </div>
                             </div>
                         )}
-                    </div>
-                    
-                    <div className="relative">
-                        <div className="absolute inset-0 flex items-center">
-                            <div className="w-full border-t border-gray-800"></div>
-                        </div>
-                        <div className="relative flex justify-center text-xs uppercase">
-                            <span className="bg-[#0A0A0A] px-2 text-gray-500">Or enter manually</span>
-                        </div>
-                    </div>
-
-                    <div>
-                         <input
-                            type="text"
-                            value={manualWallet}
-                            onChange={(e) => setManualWallet(e.target.value)}
-                            className="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:border-gold-500/50 transition-colors font-mono"
-                            placeholder="0x..."
-                        />
                     </div>
                 </div>
             )}
@@ -330,21 +294,16 @@ TxHash: ${txHash}`;
                         </div>
                         <div className="flex justify-between text-sm">
                             <span className="text-gray-400">Wallet</span>
-                            <span className="text-white font-mono text-xs">{manualWallet.slice(0, 6)}...{manualWallet.slice(-4)}</span>
+                            <span className="text-white font-mono text-xs">{address ? `${address.slice(0, 6)}...${address.slice(-4)}` : "—"}</span>
                         </div>
                      </div>
 
-                     <div>
-                        <label className="block text-sm text-gray-400 mb-2 font-bold uppercase tracking-wide">Payment Transaction Hash</label>
-                        <p className="text-xs text-gray-500 mb-2">Send {amount} USDT to <span className="text-gold-500 cursor-pointer hover:underline" onClick={() => copyToClipboard(TREASURY_WALLET)}>Treasury Wallet</span> and paste hash below.</p>
-                        <input
-                            type="text"
-                            value={txHash}
-                            onChange={(e) => setTxHash(e.target.value)}
-                            className="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:border-gold-500/50 transition-colors font-mono"
-                            placeholder="0x..."
-                        />
-                    </div>
+                     <div className="bg-yellow-500/5 border border-yellow-500/10 rounded-xl p-4">
+                       <p className="text-xs text-yellow-500/80 leading-relaxed">
+                         <Info className="w-3 h-3 inline mr-1" />
+                         Click complete to generate your unique deposit address. Send USDT on Polygon to that address.
+                       </p>
+                     </div>
                 </div>
             )}
         </div>
@@ -379,7 +338,7 @@ TxHash: ${txHash}`;
                         </>
                     ) : (
                         <>
-                            Sign & Complete <ShieldCheck className="w-4 h-4" />
+                            Complete <ShieldCheck className="w-4 h-4" />
                         </>
                     )}
                 </button>

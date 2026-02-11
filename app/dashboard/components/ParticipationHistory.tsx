@@ -1,8 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { CheckCircle, ExternalLink, RefreshCw, Clock, CheckCircle2 } from "lucide-react";
-import { GOOGLE_SCRIPT_URL } from "@/lib/utils";
+import { ExternalLink, RefreshCw, Clock, CheckCircle2 } from "lucide-react";
 
 interface HistoryItem {
     date: string;
@@ -70,13 +68,13 @@ export default function ParticipationHistory({ data = [], loading = false, onRef
                 ))}
                 
                 {/* Empty State */}
-                {!loading && history.length === 0 && (
+                {!loading && data.length === 0 && (
                     <div className="text-center py-12 text-gray-500 glass-panel border-dashed">
                         No recent participation found. Be the first!
                     </div>
                 )}
 
-                {loading && history.length === 0 && (
+                {loading && data.length === 0 && (
                     <div className="text-center py-12 text-gray-500">
                         Loading history...
                     </div>

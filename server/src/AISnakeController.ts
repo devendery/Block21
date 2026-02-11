@@ -1,6 +1,6 @@
 // server/src/AISnakeController.ts
-import { Vector2 } from './Physics';
-import { SnakeLogic } from './Snake';
+import { Vector2 } from "../../lib/game/core/Physics";
+import { SnakeLogic } from './Snake'; 
 import { Player} from "../../shared/schemas/GameState";
 export {Food, Player, GameState } from "../../shared/schemas/GameState";
 interface AIDecision {

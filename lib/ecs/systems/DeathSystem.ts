@@ -1,4 +1,4 @@
-import { World } from "../../game/core/World";
+import { World,getTotalSegmentCount } from "../../game/core/World";
 
 export function processDeaths() {
   for (let k = 0; k < World.toKill.length; k++) {

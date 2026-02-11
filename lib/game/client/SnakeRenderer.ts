@@ -45,7 +45,7 @@ export class SnakeRenderer {
   private readonly SEGMENT_SPACING_FACTOR = 0.75;
 
   private snapshotBuffer: { t: number; x: number; y: number; angle: number }[] = [];
-  private readonly INTERPOLATION_DELAY_MS = 30;
+  private readonly INTERPOLATION_DELAY_MS = 120;
   private readonly MAX_SNAPSHOTS = 60;
   private lastBufferedX = NaN;
   private lastBufferedY = NaN;
@@ -217,7 +217,8 @@ export class SnakeRenderer {
     this.displayY = snake.y;
     this.displayAngle = snake.angle;
 
-    this.snapshotBuffer.push({ t: 0, x: snake.x, y: snake.y, angle: snake.angle });
+    const now = (this.scene as any).time?.now ?? performance.now();
+    this.snapshotBuffer.push({ t: now, x: snake.x, y: snake.y, angle: snake.angle });
 
     // Layering: Shadow < Body < Head
     this.shadowGraphics = scene.add.graphics();
@@ -297,7 +298,7 @@ export class SnakeRenderer {
       this.visualSpacing = PhysicsConfig.SEGMENT_DISTANCE * this.SEGMENT_SPACING_FACTOR;
 
       const now = (this.scene as any).time?.now ?? performance.now();
-      this.bufferSnapshot(now);
+      if (!this.isLocal) this.bufferSnapshot(now);
 
       // Update LOD level
       this.updateLODLevel();

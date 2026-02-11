@@ -130,8 +130,11 @@ export default function WalletConnect() {
       }
     };
     run();
+    const onUpdated = () => run();
+    window.addEventListener("b21_profile_updated", onUpdated);
     return () => {
       cancelled = true;
+      window.removeEventListener("b21_profile_updated", onUpdated);
     };
   }, [address, isConnected]);
 

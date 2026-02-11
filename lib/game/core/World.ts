@@ -23,51 +23,55 @@ export const World = {
   snakeSpeed: new Float32Array(MAX_SNAKES),
 
   snakeScore: new Uint32Array(MAX_SNAKES),
-  toKill: [] as number[],
 
+  // segment storage
   segmentX: new Float32Array(MAX_SEGMENTS),
   segmentY: new Float32Array(MAX_SEGMENTS),
   segmentOwner: new Uint16Array(MAX_SEGMENTS),
-  segmentCount: 0,
 
-  lastSegmentIndex: new Int32Array(MAX_SNAKES),
   segmentHead: new Uint16Array(MAX_SNAKES),
   segmentTail: new Uint16Array(MAX_SNAKES),
   segmentLength: new Uint16Array(MAX_SNAKES),
+
+  // compatibility fields for ECS systems
+  lastSegmentIndex: new Int32Array(MAX_SNAKES),
+  toKill: [] as number[],
 };
 
 export function allocateSegment(ownerId: number, x: number, y: number): number {
-  const i = World.segmentCount;
-  World.segmentX[i] = x;
-  World.segmentY[i] = y;
-  World.segmentOwner[i] = ownerId;
+  const base = ownerId * MAX_SEG_PER_SNAKE;
+  const head = World.segmentHead[ownerId];
+  const len = World.segmentLength[ownerId];
 
-  const len = World.segmentLength[ownerId] | 0;
+  const index =
+    len === 0
+      ? base
+      : base + ((head - base + 1) % MAX_SEG_PER_SNAKE);
+
+  World.segmentX[index] = x;
+  World.segmentY[index] = y;
+  World.segmentOwner[index] = ownerId;
+
+  World.segmentHead[ownerId] = index;
+  World.lastSegmentIndex[ownerId] = index;
 
   if (len === 0) {
-    World.segmentTail[ownerId] = i;
-    World.segmentHead[ownerId] = i;
+    World.segmentTail[ownerId] = index;
     World.segmentLength[ownerId] = 1;
+  } else if (len < MAX_SEG_PER_SNAKE) {
+    World.segmentLength[ownerId]++;
   } else {
-    World.segmentHead[ownerId] = i;
-    World.segmentLength[ownerId] = len + 1;
-
-    if (World.segmentLength[ownerId] > MAX_SEG_PER_SNAKE) {
-      World.segmentTail[ownerId] =
-        (World.segmentTail[ownerId] + 1) % MAX_SEGMENTS;
-      World.segmentLength[ownerId]--;
-    }
+    World.segmentTail[ownerId] =
+      base + ((World.segmentTail[ownerId] - base + 1) % MAX_SEG_PER_SNAKE);
   }
 
-  World.lastSegmentIndex[ownerId] = i;
-  World.segmentCount = (World.segmentCount + 1) % MAX_SEGMENTS;
-
-  return i;
+  return index;
 }
 
 export function isSegmentActive(ownerId: number, index: number) {
-  if ((World.segmentOwner[index] | 0) !== ownerId) return false;
+  if (World.segmentOwner[index] !== ownerId) return false;
 
+  const base = ownerId * MAX_SEG_PER_SNAKE;
   const head = World.segmentHead[ownerId];
   const tail = World.segmentTail[ownerId];
 
@@ -79,12 +83,23 @@ export function isSegmentCreatingCollision(ownerId: number, index: number) {
   return isSegmentActive(ownerId, index);
 }
 
+export function getTotalSegmentCount(): number {
+  let total = 0;
+  for (let i = 0; i < World.snakeCount; i++) {
+    total += World.segmentLength[i];
+  }
+  return total;
+}
+
 export function resetWorld() {
   World.snakeCount = 0;
-  World.segmentCount = 0;
   World.tickCounter = 0;
+
   World.snakeAlive.fill(0);
   World.segmentHead.fill(0);
   World.segmentTail.fill(0);
   World.segmentLength.fill(0);
+  World.lastSegmentIndex.fill(-1);
+
+  World.toKill.length = 0;
 }

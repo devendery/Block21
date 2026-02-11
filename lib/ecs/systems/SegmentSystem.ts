@@ -1,4 +1,4 @@
-import { World, allocateSegment, MAX_SEGMENTS } from "../../game/core/World";
+import { World, allocateSegment, MAX_SEGMENTS,getTotalSegmentCount } from "../../game/core/World";
 import { PhysicsConfig } from "../../game/core/Physics";
 import { onSegmentWritten } from "../SegmentBucketGrid";
 
@@ -8,7 +8,7 @@ export function updateSegments() {
     if (!World.snakeAlive[ownerId]) continue;
     const x = World.snakePosX[ownerId];
     const y = World.snakePosY[ownerId];
-    const lastIdx = World.lastSegmentIndex[ownerId];
+    const lastIdx = getTotalSegmentCount() - 1;
     if (lastIdx < 0) {
       const s = allocateSegment(ownerId, x, y);
       onSegmentWritten(s);

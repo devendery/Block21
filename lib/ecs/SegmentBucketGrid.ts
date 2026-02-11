@@ -103,7 +103,7 @@ export function rebuildSegmentBuckets() {
   segmentBucketIndex.fill(-1);
   segmentBucketPos.fill(-1);
 
-  for (let s = 0; s < World.segmentCount; s++){
+  for (let s = 0; s < MAX_SEGMENTS; s++){
     const x = World.segmentX[s];
     const y = World.segmentY[s];
     const ownerId = World.segmentOwner[s];

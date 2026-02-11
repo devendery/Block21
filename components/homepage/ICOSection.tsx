@@ -75,7 +75,7 @@ export default function ICOSection() {
                 <div className="space-y-4 mb-8">
                     <div className="flex justify-between text-sm">
                         <span className="text-gray-400">Price:</span>
-                        <span className="font-bold text-green-400">$0.006</span>
+                        <span className="font-bold text-green-400">$0.012</span>
                     </div>
                     <div className="flex justify-between text-sm">
                         <span className="text-gray-400">Allocation:</span>
@@ -97,7 +97,7 @@ export default function ICOSection() {
                 <div className="space-y-4 mb-8">
                     <div className="flex justify-between text-sm">
                         <span className="text-gray-400">Price:</span>
-                        <span className="font-bold text-green-400">$0.08</span>
+                        <span className="font-bold text-green-400">$0.012</span>
                     </div>
                     <div className="flex justify-between text-sm">
                         <span className="text-gray-400">Allocation:</span>

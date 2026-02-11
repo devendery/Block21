@@ -6,14 +6,13 @@ import { Shield, CheckCircle, AlertCircle, Info, Wallet, RefreshCcw } from "luci
 import ICORoundCard from "./ICORoundCard";
 import ParticipationForm from "./ParticipationForm";
 import ParticipationHistory from "./ParticipationHistory";
-import { GOOGLE_SCRIPT_URL } from "@/lib/utils";
 
 // 2.1M Supply Model Data
 const ROUNDS = [
   {
     id: 1,
     name: "Seed Allocation",
-    price: 0.006, // Fixed
+    price: 0.012, // Fixed
     allocation: 210000,
     sold: 210000,
     status: "COMPLETED",
@@ -24,7 +23,7 @@ const ROUNDS = [
   {
     id: 2,
     name: "Initial Investor Round",
-    price: 0.006, // Fixed
+    price: 0.012, // Fixed
     allocation: 420000,
     sold: 0,
     status: "ACTIVE",
@@ -35,7 +34,7 @@ const ROUNDS = [
   {
     id: 3,
     name: "Public Market",
-    price: 0.006, // Fixed
+    price: 0.012, // Fixed
     allocation: 1680000,
     sold: 0,
     status: "UPCOMING",
@@ -58,7 +57,7 @@ export default function ICODashboardInteractive() {
   const fetchStats = async () => {
     try {
       setLoading(true);
-      const response = await fetch(GOOGLE_SCRIPT_URL);
+      const response = await fetch("/api/ico/stats");
       const data = await response.json();
       
       let calculatedSold = 0;
@@ -125,7 +124,7 @@ export default function ICODashboardInteractive() {
         </div>
 
         <p className="text-xl text-gray-400 max-w-2xl mb-10">
-          Exclusive access for initial investors. Register your interest and participate in the initial distribution of Block21. <span className="text-white font-medium">$0.006 = 1 B21.</span>
+          Exclusive access for initial investors. Register your interest and participate in the initial distribution of Block21. <span className="text-white font-medium">$0.012 = 1 B21.</span>
        </p>
 
          <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 max-w-4xl relative z-10">
@@ -175,7 +174,7 @@ export default function ICODashboardInteractive() {
       <div>
           <h2 className="text-2xl font-heading font-bold text-white mb-8">Allocation Phases</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
-              {ROUNDS.map((round) => (
+              {rounds.map((round) => (
                   <ICORoundCard key={round.id} round={round} />
               ))}
           </div>
@@ -184,7 +183,7 @@ export default function ICODashboardInteractive() {
       {/* Action Area */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
           <ParticipationForm
-            price={activeRound?.price ?? 0.006}
+            price={activeRound?.price ?? 0.012}
             maxBuy={maxUsdPerInvestor}
             onSuccess={fetchStats}
           />

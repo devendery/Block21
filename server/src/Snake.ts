@@ -1,5 +1,5 @@
 // server/src/Snake.ts — ECS adapter version
-import { Vector2, PhysicsConfig, angleDifference, wrapAngle, calculateSnakeRadius } from './Physics';
+import { Vector2, PhysicsConfig, angleDifference, wrapAngle, calculateSnakeRadius } from "../../lib/game/core/Physics";
 import { Player } from "../../shared/schemas/GameState";
 import { SERVER_CONSTANTS } from './ServerConstants';
 import { World } from "../../lib/game/core/World";
@@ -43,7 +43,7 @@ export class SnakeLogic {
     World.segmentHead[id] = 0;
     World.segmentTail[id] = 0;
     World.segmentLength[id] = 0;
-    World.lastSegmentIndex[id] = -1;
+    //World.lastSegmentIndex[id] = -1;
 
     this.syncLength();
   }

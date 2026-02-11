@@ -8,7 +8,7 @@ import { performance } from "perf_hooks";
 import { GameState, Player, Food } from "../../shared/schemas/GameState";
 import { SnakeLogic } from "./Snake";
 import { AISnakeController } from "./AISnakeController";
-import { PhysicsConfig, checkCircleCollision } from "./Physics";
+import { PhysicsConfig, checkCircleCollision } from "../../lib/game/core/Physics";
 import { PersistenceSystem } from "./PersistenceSystem";
 import { runECSTick } from "../../lib/ecs/ECSOrchestrator";
 import { resetWorld } from "../../lib/game/core/World";
@@ -176,6 +176,9 @@ class Block21Room extends Room<GameState> {
   private playersGrid = new SpatialGrid(PhysicsConfig.AOI_RADIUS);
   private foodGrid = new SpatialGrid(PhysicsConfig.AOI_RADIUS);
   private tickCounter = 0;
+  private accumulator = 0;
+  private fixedStep = 1 / SERVER_CONSTANTS.TICK_RATE;
+  private readonly MAX_STEPS = 5;
   private readonly GRID_REBUILD_EVERY = SERVER_CONSTANTS.GRID_REBUILD_EVERY;
   private arenaTier = 1;
   private arenaRadius: number = SERVER_CONSTANTS.ARENA_TIER_RADII[1];
@@ -330,14 +333,20 @@ class Block21Room extends Room<GameState> {
     
     this.persistenceSystem.shutdown();
   }
+update(deltaTime: number) {
+  this.accumulator += deltaTime / 1000;
 
- update(deltaTime: number) {
+  let steps = 0;
+
+  while (this.accumulator >= this.fixedStep && steps < this.MAX_STEPS) {
+    this.simulate(this.fixedStep);
+    this.accumulator -= this.fixedStep;
+    steps++;
+  }
+}
+private simulate(dt: number) {
   const frameStart = performance.now();
-
-  // Always simulate — never skip physics
-  const dt = Math.min(deltaTime / 1000, 0.05);
   this.tickCounter++;
-
   const arena = this.computeArena();
   this.arenaTier = arena.tier;
   this.arenaRadius = arena.radius;
@@ -368,16 +377,13 @@ class Block21Room extends Room<GameState> {
   const aiIds = Array.from(this.aiSnakes.keys());
   const batch = Math.min(this.aiBatchSize, aiIds.length);
 
-  for (let i = 0; i < batch; i++) {
-    const aiId = aiIds[(this.tickCounter + i) % aiIds.length];
-    const ai = this.aiSnakes.get(aiId);
-    const snake = this.snakes.get(aiId);
-    if (!ai || !snake || !snake.player.alive) continue;
+for (const [aiId, ai] of this.aiSnakes) {
+  const snake = this.snakes.get(aiId);
+  if (!ai || !snake || !snake.player.alive) continue;
 
-    const input = ai.update(dt);
-    snake.update(dt, input);
-    this.playersGrid.upsert(aiId, snake.player.x, snake.player.y);
-  }
+  const input = ai.update(dt);
+  snake.update(dt, input);
+}
 
   pushSample(aiPhysicsTimes, performance.now() - aiStart);
 

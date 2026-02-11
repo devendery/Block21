@@ -4,8 +4,8 @@ import { processDeaths } from "./systems/DeathSystem";
 import { updateSegments } from "./systems/SegmentSystem";
 import { rebuildSegmentBuckets } from "./SegmentBucketGrid";
 import { globalProfiler } from "./Profiler";
-import { World } from "../game/core/World";
-
+//import { World } from "../game/core/World";
+import { World, getTotalSegmentCount } from "../game/core/World";
 const FRAME_BUDGET_MS = 16;
 let lastSlow = false;
 let lastLogAt = 0;
@@ -53,15 +53,7 @@ export function runECSTick() {
     aliveSnakes++;
     sumSegmentLengths += World.segmentLength[i] | 0;
   }
-  let activeSegments = 0;
-  for (let s = 0; s < World.segmentCount; s++) {
-    const owner = World.segmentOwner[s] | 0;
-    if (!World.snakeAlive[owner]) continue;
-    const tail = World.segmentTail[owner];
-    const head = World.segmentHead[owner];
-    if (s < tail || s > head) continue;
-    activeSegments++;
-  }
+  const activeSegments = getTotalSegmentCount();
   if (activeSegments !== sumSegmentLengths) {
     const ranges: string[] = [];
     for (let i = 0; i < World.snakeCount; i++) {
@@ -71,7 +63,7 @@ export function runECSTick() {
     console.error("Segment invariant mismatch", {
       activeSegments,
       sumSegmentLengths,
-      segmentCount: World.segmentCount
+      segmentCount: getTotalSegmentCount()
     });
     console.error("Segment ranges", ranges.join(" | "));
   }
@@ -100,7 +92,7 @@ export function runECSTick() {
       "coll:", collisionStats?.avg.toFixed(2) || "0.00",
       "snakesAlive:", aliveSnakes,
       "(allocated):", World.snakeCount,
-      "segments:", World.segmentCount,
+      "segments:", getTotalSegmentCount(),
       "activeSegments:", sumSegmentLengths
     );
     lastLogAt = now;

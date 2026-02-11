@@ -41,6 +41,14 @@ export default function RootLayout({
   return (
     <html lang="en" className="dark">
       <body suppressHydrationWarning className={`${inter.variable} ${spaceGrotesk.variable} font-sans flex flex-col min-h-screen bg-transparent text-foreground relative`}>
+        <Script
+          id="theme-init"
+          strategy="beforeInteractive"
+          dangerouslySetInnerHTML={{
+            __html:
+              "(function(){try{var t=localStorage.getItem('theme');var d=document.documentElement;if(t==='light'){d.classList.add('light');d.classList.remove('dark');}else{d.classList.add('dark');d.classList.remove('light');}}catch(e){}})();",
+          }}
+        />
         {enableAds && (
           <Script
             id="google-adsense"
