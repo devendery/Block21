@@ -3,11 +3,7 @@ const path = require("path");
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: false,
-  // experimental: {
-  //   swcPlugins: [
-  //     ["@swc/plugin-legacy-decorators", {}]
-  //   ]
-  // },
+turbopack: {},
   images: {
     unoptimized: true,
   },

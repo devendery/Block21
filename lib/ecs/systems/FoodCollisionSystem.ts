@@ -11,7 +11,10 @@ const OWNER_TOTAL = new Uint16Array(MAX_SNAKES);
 const OWNER_WRITE = new Uint16Array(MAX_SNAKES);
 const OWNER_START = new Uint16Array(MAX_SNAKES);
 
-export function updateCollision() {
+/**
+ * Update food collision system
+ */
+export function updateFoodCollision() {
   const n = World.snakeCount;
   World.toKill.length = 0;
 

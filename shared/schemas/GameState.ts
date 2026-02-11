@@ -10,21 +10,26 @@ export class Player extends Schema {
   @type("number") angle: number = 0;
 
   @type("boolean") alive: boolean = true;
-
   @type("number") score: number = 0;
   @type("number") mass: number = 0;
   @type("number") speed: number = 0;
   @type("boolean") isBoosting: boolean = false;
 
+  // ECS length only (no segment arrays)
   @type("number") length: number = 0;
-  @type("number") radius: number = PHYSICS_CONSTANTS.BASE_RADIUS;
 
   @type("number") skin: number = 0;
   @type("number") lastAckInputSeq: number = 0;
 
-  @type("number") boundingRadius: number = PHYSICS_CONSTANTS.BASE_RADIUS;
+  @type("number") radius: number = PHYSICS_CONSTANTS.BASE_RADIUS;
 
-  // debug / ECS sync
+  @type("number") currentChunkX: number = 0;
+  @type("number") currentChunkY: number = 0;
+
+  @type("number") boundingRadius: number = PHYSICS_CONSTANTS.BASE_RADIUS;
+  @type("number") lastCollisionCheck: number = 0;
+
+  // kept only for ECS sync debug (safe to keep)
   @type("number") headIndex: number = 0;
   @type("number") tailIndex: number = 0;
 }
@@ -40,6 +45,10 @@ export class Food extends Schema {
 
 export class GameState extends Schema {
   @type("number") mapSize: number = 30000;
-  @type({ map: Player }) players = new MapSchema<Player>();
-  @type({ map: Food }) food = new MapSchema<Food>();
+
+  @type({ map: Player })
+  players = new MapSchema<Player>();
+
+  @type({ map: Food })
+  food = new MapSchema<Food>();
 }

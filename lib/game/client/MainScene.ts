@@ -103,7 +103,7 @@ export class MainScene extends Phaser.Scene {
 
     this.createEnvironment();
     this.createUI();
-    this.inputManager = new InputManager(this, this.localSnakeProxy as any);
+    this.inputManager = new InputManager(this);
 
     const cam = this.cameras.main;
     this.uiCamera = this.cameras.add(0, 0, cam.width, cam.height);
@@ -445,7 +445,7 @@ export class MainScene extends Phaser.Scene {
             dirY: Math.sin(player.angle),
           };
 
-          const segmentCount = player.segments?.length ?? 0;
+          const segmentCount = player.length ?? 0;
           const dtStep = this.INPUT_SEND_INTERVAL / 1000;
           for (const p of this.pendingInputs) {
             this.applyPredictionStep(rebuilt, p, dtStep, segmentCount);
@@ -460,7 +460,7 @@ export class MainScene extends Phaser.Scene {
           this.room.send("input", msg);
           this.pendingInputs.push({ seq, vector: input.vector, boost: input.boost });
 
-          const segmentCount = player.segments?.length ?? 0;
+          const segmentCount = player.length ?? 0;
           const dtStep = this.INPUT_SEND_INTERVAL / 1000;
           this.applyPredictionStep(this.predictedLocal, input, dtStep, segmentCount);
 

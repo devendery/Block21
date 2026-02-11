@@ -5,18 +5,16 @@ import cors from "cors";
 import { Server, Room, Client } from "colyseus";
 import { StateView, Encoder } from "@colyseus/schema";
 import { performance } from "perf_hooks";
-import { GameState, Player, SnakeSegment, Food } from "./State";
+import { GameState, Player, Food } from "../../shared/schemas/GameState";
 import { SnakeLogic } from "./Snake";
 import { AISnakeController } from "./AISnakeController";
-import { PhysicsConfig, checkCircleCollision, calculateSnakeRadius } from "./Physics";
-import { CollisionSystem } from "./CollisionSystem";
+import { PhysicsConfig, checkCircleCollision } from "./Physics";
 import { PersistenceSystem } from "./PersistenceSystem";
-import { FoodSystem } from "./FoodSystem";
 import { runECSTick } from "../../lib/ecs/ECSOrchestrator";
 import { resetWorld } from "../../lib/game/core/World";
 import { syncLegacySnakes } from "../../lib/ecs/SyncSystem";
 import { SERVER_CONSTANTS } from "./ServerConstants";
-
+import { FoodWorld, killFoodECS, resetFoodWorld, spawnFoodECS } from "../../lib/game/core/FoodWorld";
 Encoder.BUFFER_SIZE = SERVER_CONSTANTS.ENCODER_BUFFER_SIZE;
 
 const PERF_SAMPLE_LIMIT = 100;
@@ -25,7 +23,6 @@ const PERF_LOG_INTERVAL_MS = 5000;
 const humanPhysicsTimes: number[] = [];
 const aiPhysicsTimes: number[] = [];
 const ecsTimes: number[] = [];
-const collisionTimes: number[] = [];
 const aoiTimes: number[] = [];
 const gridTimes: number[] = [];
 
@@ -50,18 +47,16 @@ function maybeLogSectionPerf(nowMs: number): void {
   const humanAvg = average(humanPhysicsTimes);
   const aiAvg = average(aiPhysicsTimes);
   const ecsAvg = average(ecsTimes);
-  const collisionAvg = average(collisionTimes);
   const aoiAvg = average(aoiTimes);
   const gridAvg = average(gridTimes);
 
   console.log(
-    `[CPU] physics(human): ${humanAvg.toFixed(2)}ms | physics(ai): ${aiAvg.toFixed(2)}ms | ecs: ${ecsAvg.toFixed(2)}ms | collision: ${collisionAvg.toFixed(2)}ms | aoi: ${aoiAvg.toFixed(2)}ms | grid: ${gridAvg.toFixed(2)}ms (${gridTimes.length})`
+    `[CPU] physics(human): ${humanAvg.toFixed(2)}ms | physics(ai): ${aiAvg.toFixed(2)}ms | ecs: ${ecsAvg.toFixed(2)}ms | aoi: ${aoiAvg.toFixed(2)}ms | grid: ${gridAvg.toFixed(2)}ms (${gridTimes.length})`
   );
 
   humanPhysicsTimes.length = 0;
   aiPhysicsTimes.length = 0;
   ecsTimes.length = 0;
-  collisionTimes.length = 0;
   aoiTimes.length = 0;
   gridTimes.length = 0;
   lastSectionPerfLogMs = nowMs;
@@ -175,7 +170,6 @@ class Block21Room extends Room<GameState> {
   // Game Loop
   snakes: Map<string, SnakeLogic> = new Map();
   private aiSnakes: Map<string, AISnakeController> = new Map();
-  private collisionSystem!: CollisionSystem;
   private persistenceSystem!: PersistenceSystem;
   private clientViews: Map<string, StateView> = new Map();
   private clientAOI: Map<string, { players: Set<string>; food: Map<string, Food> }> = new Map();
@@ -202,11 +196,17 @@ class Block21Room extends Room<GameState> {
   private aiUpdateIndex = 0;
   private aiBatchSize = 3; // Update 3 AI snakes per frame
   private aoiUpdateCursor = 0;
-  private foodSystem = new FoodSystem();
   private scratchPlayers = new Set<string>();
   private scratchFood = new Map<string, Food>();
   private lastAoiUpdateMs = new Map<string, number>();
   private lastAoiCenter = new Map<string, { x: number; y: number }>();
+  private foodEcsIndexById = new Map<string, number>();
+  private readonly foodTypes = [
+    { kind: 0, points: 100, segments: 0, mass: 0.2, chance: 0.7 },
+    { kind: 1, points: 300, segments: 0, mass: 0.6, chance: 0.2 },
+    { kind: 2, points: 1000, segments: 0, mass: 1.5, chance: 0.08 },
+    { kind: 3, points: 500, segments: 0, mass: 1.0, chance: 0.02 },
+  ];
   private readonly AOI_UPDATE_TIERS = {
     HIGH: 33,
     NORMAL: 100,
@@ -236,16 +236,9 @@ class Block21Room extends Room<GameState> {
   onCreate(options: any) {
     console.log("Block21 Room Created! (OPTIMIZED VERSION)");
     resetWorld();
+    resetFoodWorld();
     this.setState(new GameState());
-    
-    this.collisionSystem = new CollisionSystem(this.state, {
-      onFoodAdded: (foodId, food) => {
-        this.foodGrid.upsert(foodId, food.x, food.y);
-      },
-      onFoodRemoved: (foodId) => {
-        this.foodGrid.remove(foodId);
-      }
-    });
+    this.foodEcsIndexById.clear();
     this.persistenceSystem = new PersistenceSystem();
 
     this.onMessage("input", (client, input) => {
@@ -283,10 +276,9 @@ class Block21Room extends Room<GameState> {
     this.state.players.set(client.sessionId, player);
     this.playersGrid.upsert(client.sessionId, player.x, player.y);
 
-    const snakeLogic = new SnakeLogic(player, this);
+    const snakeLogic = new SnakeLogic(player);
     snakeLogic.initSegments();
     this.snakes.set(client.sessionId, snakeLogic);
-    this.collisionSystem.registerSnakeLogic(client.sessionId, snakeLogic);
 
     const view = new StateView();
     (client as any).view = view;
@@ -320,7 +312,6 @@ class Block21Room extends Room<GameState> {
       this.convertSnakeToFood(client.sessionId);
     }
     
-    this.collisionSystem.unregisterSnakeLogic(client.sessionId);
     this.playersGrid.remove(client.sessionId);
     this.state.players.delete(client.sessionId);
     this.snakes.delete(client.sessionId);
@@ -390,17 +381,39 @@ class Block21Room extends Room<GameState> {
 
   pushSample(aiPhysicsTimes, performance.now() - aiStart);
 
+  this.processFoodCollisions();
+
   // === ECS tick ===
   const ecsStart = performance.now();
   runECSTick();
+  // === ECS → GameState food sync ===
+  for (const fi of FoodWorld.eaten) {
+    const id = FoodWorld.id[fi];
+    const food = this.state.food.get(id);
+    if (!food) continue;
+
+    for (const snake of this.snakes.values()) {
+      if (!snake.player.alive) continue;
+
+      const dx = snake.player.x - food.x;
+      const dy = snake.player.y - food.y;
+      const r = snake.player.radius;
+
+      if (dx * dx + dy * dy <= r * r) {
+        snake.applyFoodReward(food.points, food.mass);
+        break;
+      }
+    }
+
+    this.state.food.delete(id);
+    this.foodGrid.remove(id);
+    this.foodEcsIndexById.delete(id);
+  }
+
+  FoodWorld.eaten.length = 0;
   pushSample(ecsTimes, performance.now() - ecsStart);
 
   syncLegacySnakes(Array.from(this.snakes.values()));
-
-  // === collisions ===
-  const collStart = performance.now();
-  this.collisionSystem.update();
-  pushSample(collisionTimes, performance.now() - collStart);
 
   // === AOI (throttled, not skipped) ===
   const aoiStart = performance.now();
@@ -430,6 +443,30 @@ class Block21Room extends Room<GameState> {
 
   maybeLogSectionPerf(performance.now());
 }
+
+  private processFoodCollisions() {
+    for (const snake of this.snakes.values()) {
+      if (!snake.player.alive) continue;
+
+      const eatRadius = snake.player.radius + PhysicsConfig.FOOD_RADIUS;
+      const candidates = this.foodGrid.query(snake.player.x, snake.player.y, eatRadius);
+      for (let i = 0; i < candidates.length; i++) {
+        const id = candidates[i];
+        const food = this.state.food.get(id);
+        if (!food) continue;
+
+        if (checkCircleCollision(snake.player.x, snake.player.y, snake.player.radius, food.x, food.y, PhysicsConfig.FOOD_RADIUS)) {
+          const ecsIndex = this.foodEcsIndexById.get(id);
+          if (typeof ecsIndex === "number") {
+            killFoodECS(ecsIndex);
+          } else {
+            this.state.food.delete(id);
+            this.foodGrid.remove(id);
+          }
+        }
+      }
+    }
+  }
   // ⚠️ OPTIMIZATION: Dedicated AOI update method
   private updateClientAOI(myId: string, me: Player, view: StateView, aoi: { players: Set<string>; food: Map<string, Food> }) {
     if (this.skipAITick) return;
@@ -539,12 +576,37 @@ class Block21Room extends Room<GameState> {
   private spawnFood(count: number = 1) {
     for (let i = 0; i < count; i++) {
       const p = this.randomPointInArenaWithCenterWeight();
-      const food = this.foodSystem.createFood(p.x, p.y);
+      const type = this.selectRandomFoodType();
+      const food = new Food();
+      food.x = p.x;
+      food.y = p.y;
+      food.kind = type.kind;
+      food.points = type.points;
+      food.segments = type.segments;
+      food.mass = type.mass;
 
-      const id = Math.random().toString(36).substr(2, SERVER_CONSTANTS.FOOD_ID_LENGTH);
+      const id = Math.random()
+        .toString(36)
+        .substr(2, SERVER_CONSTANTS.FOOD_ID_LENGTH);
+
       this.state.food.set(id, food);
-      this.collisionSystem.addFoodToGrid(id, food);
+      this.foodGrid.upsert(id, food.x, food.y);
+
+      const ecsIndex = spawnFoodECS(id, food.x, food.y, food.mass, food.points, food.kind);
+      if (ecsIndex >= 0) {
+        this.foodEcsIndexById.set(id, ecsIndex);
+      }
     }
+  }
+
+  private selectRandomFoodType() {
+    const r = Math.random();
+    let cumulative = 0;
+    for (let i = 0; i < this.foodTypes.length; i++) {
+      cumulative += this.foodTypes[i].chance;
+      if (r <= cumulative) return this.foodTypes[i];
+    }
+    return this.foodTypes[0];
   }
 
   private computeArena(): { tier: number; radius: number } {
@@ -632,11 +694,10 @@ class Block21Room extends Room<GameState> {
     
     this.state.players.set(player.id, player);
     
-    const snakeLogic = new SnakeLogic(player, this);
+    const snakeLogic = new SnakeLogic(player);
     snakeLogic.initSegments();
     const aiController = new AISnakeController(snakeLogic);
     
-    this.collisionSystem.registerSnakeLogic(player.id, snakeLogic);
     this.snakes.set(player.id, snakeLogic);
     this.aiSnakes.set(player.id, aiController);
   }
@@ -691,7 +752,7 @@ class Block21Room extends Room<GameState> {
     for (const [aiId, aiController] of this.aiSnakes) {
       this.state.players.delete(aiId);
       this.snakes.delete(aiId);
-      this.collisionSystem.unregisterSnakeLogic(aiId);
+      void aiController;
     }
     this.aiSnakes.clear();
     this.aiUpdateQueue = [];
@@ -706,7 +767,6 @@ class Block21Room extends Room<GameState> {
     for (const aiId of toRemove) {
       this.state.players.delete(aiId);
       this.snakes.delete(aiId);
-      this.collisionSystem.unregisterSnakeLogic(aiId);
       this.aiSnakes.delete(aiId);
     }
     
@@ -742,7 +802,11 @@ class Block21Room extends Room<GameState> {
       
       const id = `dead_${playerId}_${i}_${Date.now()}`;
       this.state.food.set(id, food);
-      this.collisionSystem.addFoodToGrid(id, food);
+      this.foodGrid.upsert(id, food.x, food.y);
+      const ecsIndex = spawnFoodECS(id, food.x, food.y, food.mass, food.points, food.kind);
+      if (ecsIndex >= 0) {
+        this.foodEcsIndexById.set(id, ecsIndex);
+      }
     }
   }
 }

@@ -1,5 +1,5 @@
 import { updateMovement } from "./systems/MovementSystem";
-import { updateCollision } from "./systems/CollisionSystem";
+import { updateFoodCollision as updateCollision } from "./systems/FoodCollisionSystem";
 import { processDeaths } from "./systems/DeathSystem";
 import { updateSegments } from "./systems/SegmentSystem";
 import { rebuildSegmentBuckets } from "./SegmentBucketGrid";

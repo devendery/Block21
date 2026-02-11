@@ -36,7 +36,7 @@ export class SnakeRenderer {
   public displayAngle: number = 0;
   
   private displaySegments: { x: number, y: number }[] = [];
-  private debugDraw: boolean = false;
+   
   private headTailText!: Phaser.GameObjects.Text;
 
   private effectiveLength: number = 10;
@@ -405,10 +405,6 @@ export class SnakeRenderer {
       
       this.drawBody();
       this.drawHead();
-      if (this.debugDraw) {
-        this.drawDebug();
-      }
-
     } catch (e) {
       console.error("SnakeRenderer Update Error:", e);
     }
@@ -605,44 +601,9 @@ export class SnakeRenderer {
   }
 
   setDebugDraw(enabled: boolean) {
-    this.debugDraw = false;
     this.debugGraphics.setVisible(false);
     this.headTailText.setVisible(false);
   }
 
-  private drawDebug() {
-    const r = this.scaledRenderRadius;
-    this.debugGraphics.lineStyle(2, 0xff0000, 1);
-    this.debugGraphics.strokeCircle(this.displayX, this.displayY, r);
-    const hi = (this.snake as any).headIndex;
-    const ti = (this.snake as any).tailIndex;
-    if (Number.isFinite(hi) && Number.isFinite(ti)) {
-      this.headTailText.setText(`H:${hi} T:${ti}`);
-      this.headTailText.setPosition(this.displayX + r + 10, this.displayY - r - 10);
-      this.headTailText.setVisible(true);
-    } else {
-      this.headTailText.setVisible(false);
-    }
-    const segs = (this.snake as any).segments as SnakeSegment[] | undefined;
-    const thick = Math.max(2, r * 2);
-    if (segs && segs.length > 1) {
-      this.debugGraphics.lineStyle(thick, 0x00ff00, 0.4);
-      for (let i = 0; i < segs.length - 1; i++) {
-        const a = segs[i];
-        const b = segs[i + 1];
-        const line = new Phaser.Geom.Line(a.x, a.y, b.x, b.y);
-        this.debugGraphics.strokeLineShape(line);
-      }
-      return;
-    }
-    if (this.displaySegments.length > 1) {
-      this.debugGraphics.lineStyle(thick, 0x00ff00, 0.4);
-      for (let i = 0; i < this.displaySegments.length - 1; i++) {
-        const a = this.displaySegments[i];
-        const b = this.displaySegments[i + 1];
-        const line = new Phaser.Geom.Line(a.x, a.y, b.x, b.y);
-        this.debugGraphics.strokeLineShape(line);
-      }
-    }
-  }
+   
 }
