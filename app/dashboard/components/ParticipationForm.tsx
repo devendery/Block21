@@ -17,7 +17,7 @@ const STEPS = [
     { number: 3, title: "Sign", icon: ShieldCheck }
 ];
 
-export default function ParticipationForm({ price, minBuy = 10, maxBuy = 100, onSuccess }: ParticipationFormProps) {
+export default function ParticipationForm({ price, minBuy = 1, maxBuy = 50, onSuccess }: ParticipationFormProps) {
   const { isConnected, address, connectWallet, signMessage } = useWallet();
   const [amount, setAmount] = useState<string>("");
   const [loading, setLoading] = useState(false);
